@@ -7,12 +7,25 @@ from spotipy.oauth2 import SpotifyOAuth
 from dotenv import load_dotenv
 from pathlib import Path
 
+from starlette.responses import JSONResponse
+from starlette.requests import Request
+
 # Load environment variables relative to script directory
 env_path = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=env_path)
 
+# Server network configuration
+HOST = os.getenv("HOST", "0.0.0.0")
+PORT = int(os.getenv("PORT", "8001"))
+MCP_TRANSPORT = os.getenv("MCP_TRANSPORT", "sse").lower()
+
 # Initialize FastMCP Server
-mcp = FastMCP("spotify")
+mcp = FastMCP("spotify", host=HOST, port=PORT)
+
+@mcp.custom_route("/health", methods=["GET"])
+async def health_check(request: Request) -> JSONResponse:
+    """Health check endpoint for container health probes."""
+    return JSONResponse({"status": "healthy", "service": "spotify-mcp-server"})
 
 def get_spotify_client(access_token: Optional[str] = None) -> spotipy.Spotify:
     """Helper to initialize the Spotify Web API client."""
@@ -20,7 +33,11 @@ def get_spotify_client(access_token: Optional[str] = None) -> spotipy.Spotify:
         # Use dynamic OAuth token provided by the client (Phase 5)
         return spotipy.Spotify(auth=access_token)
     
-    # Fallback to local OAuth flow or system credentials (Phase 1-4)
+    # The credentials below belong to whoever runs this server, so only a local stdio
+    # caller may use them. Network callers must bring their own token.
+    if MCP_TRANSPORT != "stdio":
+        raise ValueError("Spotify account not connected. Please connect your Spotify account and try again.")
+
     client_id = os.getenv("SPOTIPY_CLIENT_ID") or os.getenv("SPOTIFY_CLIENT_ID")
     client_secret = os.getenv("SPOTIPY_CLIENT_SECRET") or os.getenv("SPOTIFY_CLIENT_SECRET")
     redirect_uri = os.getenv("SPOTIPY_REDIRECT_URI") or os.getenv("SPOTIFY_REDIRECT_URI") or "http://127.0.0.1:8888/callback"
@@ -215,4 +232,7 @@ def play_by_search(query: str, type: str = "track", access_token: Optional[str] 
     return {"status": f"Now playing {item_name}."}
 
 if __name__ == "__main__":
-    mcp.run()
+    if MCP_TRANSPORT == "stdio":
+        mcp.run(transport="stdio")
+    else:
+        mcp.run(transport="sse")

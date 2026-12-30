@@ -68,6 +68,8 @@ uv run get_token.py
 SPOTIFY_REFRESH_TOKEN=your_generated_refresh_token_here
 ```
 
+The server uses these credentials only when it runs locally with `MCP_TRANSPORT=stdio`. Over SSE, the default, every tool call must include the user's own `access_token`, and a call without one returns an error.
+
 ---
 
 ## Development & Type Checking
